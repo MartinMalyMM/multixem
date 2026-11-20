@@ -32,11 +32,12 @@ def write_bin_stats(bin_stats_list: list[dict], filename: str) -> None:
     float_cols = stats_df.select_dtypes(include=["float"]).columns
     stats_df[float_cols] = stats_df[float_cols].round(4)
     # Save as fixed-width file
-    stats_df.to_string(
-        buf=open(filename, "w"),
-        index=False,
-        justify="right",
-    )
+    with open(filename, "w", encoding="utf-8") as f:
+        stats_df.to_string(
+            buf=f,
+            index=False,
+            justify="right",
+        )
     logging.info(f"Saved statistics to {filename}")
 
 
@@ -587,7 +588,7 @@ def run_servalcat_sigmaa(
     #     cmd_sigmaa.extend(arguments)
     logging.info("Running command: %s", shlex.join(cmd_sigmaa))
     try:
-        with open(log_filename_sigmaa, "w") as log_file_sigmaa:
+        with open(log_filename_sigmaa, "w", encoding="utf-8") as log_file_sigmaa:
             subprocess.run(
                 cmd_sigmaa,
                 check=True,

@@ -58,7 +58,7 @@ def geometry_cids_labels(geometry_cids_file: str) -> list[str]:
     2 atoms = distance, 3 = angle, 4 = torsion angle."""
     kinds = {2: "distance", 3: "angle", 4: "torsion angle"}
     labels = []
-    with open(geometry_cids_file) as f:
+    with open(geometry_cids_file, encoding="utf-8") as f:
         for line in f:
             atoms = line.split()
             if len(atoms) in kinds:

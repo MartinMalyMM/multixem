@@ -1052,7 +1052,7 @@ def run_molrep(model: str, mtz: str) -> str:
     ]
     logging.info("Running command: %s", shlex.join(cmd))
     try:
-        with open(log_filename, "w") as log_file:
+        with open(log_filename, "w", encoding="utf-8") as log_file:
             subprocess.run(cmd, check=True, stdout=log_file, stderr=subprocess.STDOUT)
     except subprocess.CalledProcessError as e:
         logging.error(f"Error occurred while running command: {e}")
@@ -1133,7 +1133,7 @@ def run_servalcat_fwt(mtz_groups_i: list[str], n_proc: int = 1) -> list[str]:
         cmd = ["servalcat", "fw", "--hklin", mtz_group_i, "-o", group_fi_prefix]
         logging.info("Running command: %s", shlex.join(cmd))
         try:
-            with open(log_group_fi, "w") as log_file:
+            with open(log_group_fi, "w", encoding="utf-8") as log_file:
                 subprocess.run(
                     cmd, check=True, stdout=log_file, stderr=subprocess.STDOUT
                 )
@@ -1252,9 +1252,15 @@ def run_servalcat_refine(
             cmd.extend(["--ncycle", "1"])
         logging.info("Running command: %s", shlex.join(cmd))
         try:
-            with open(log_filename, "w") as log_file:
+            with open(log_filename, "w", encoding="utf-8") as log_file:
                 process = subprocess.Popen(
-                    cmd, stdout=log_file, stderr=subprocess.PIPE, text=True, bufsize=1
+                    cmd,
+                    stdout=log_file,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
                 )
                 assert process.stderr is not None  # stderr=subprocess.PIPE
                 for line in process.stderr:
@@ -1268,7 +1274,7 @@ def run_servalcat_refine(
         json_filename = prefix + "_stats.json"
         if not os.path.exists(json_filename):
             raise FileNotFoundError(f"Expected stats file not found: {json_filename}")
-        with open(json_filename, "r") as stats_file:
+        with open(json_filename, "r", encoding="utf-8") as stats_file:
             stats = json.load(stats_file)
             stats_line_list = [
                 f"{stat} = {stats[-1]['data']['summary'][stat]:.4f}"
@@ -2103,7 +2109,7 @@ def main() -> None:
         if args.geometry_cids or args.servalcat_config:
             config_yaml_dict: dict = {}
             if args.servalcat_config:
-                with open(args.servalcat_config, "r") as f:
+                with open(args.servalcat_config, "r", encoding="utf-8") as f:
                     config_yaml_dict = yaml.safe_load(f) or {}
             if args.geometry_cids:
                 geometry_objects_ref = select_cids_for_geometry_analysis(
@@ -2114,7 +2120,7 @@ def main() -> None:
                     config_yaml_dict, config_yaml_unrestrain_dict
                 )
             config_yaml = "servalcat_config.yaml"
-            with open(config_yaml, "w") as f:
+            with open(config_yaml, "w", encoding="utf-8") as f:
                 yaml.dump(config_yaml_dict, f, sort_keys=False)
 
         refined_mmcifs, refined_mtzs, refined_jsons = run_servalcat_refine(

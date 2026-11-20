@@ -672,6 +672,6 @@ def write_coot_script(
             else:
                 logging.warning(f"File {diffmap} not found for {cscript_filename}")
 
-    with open(cscript_filename, "w") as s:
+    with open(cscript_filename, "w", encoding="utf-8") as s:
         s.write(cscript)
     return cscript_filename

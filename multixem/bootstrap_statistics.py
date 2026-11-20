@@ -574,7 +574,7 @@ def bootstrap_analyse_stats(
     logging.info(f"Loading {len(jsons)} json files with statistics...")
     # Find out which statistics are available
     # and create related empty lists in data_overall_dict and data_overall[_init]_dict
-    with open(jsons[0]) as f:
+    with open(jsons[0], encoding="utf-8") as f:
         data_first = json.load(f)
     stats_data_avail = data_first[-1]["data"]["summary"].keys()
     data_overall_dict: dict[str, list[float]] = {stat: [] for stat in stats_data_avail}
@@ -612,7 +612,7 @@ def bootstrap_analyse_stats(
 
     # Load statistics from json files and append to lists in data_overall[_init]_dict
     for json_file in jsons:
-        with open(json_file) as f:
+        with open(json_file, encoding="utf-8") as f:
             data_loaded = json.load(f)
         for stat in stats_data_avail:
             data_overall_init_dict[stat].append(
@@ -704,7 +704,7 @@ def bootstrap_analyse_stats(
         }
         data_ref = {}
 
-        with open(json_ref) as f:
+        with open(json_ref, encoding="utf-8") as f:
             data_ref_loaded = json.load(f)
             data_ref = data_ref_loaded[-1]["data"]["summary"]
             if geom_stats_avail:
@@ -762,7 +762,7 @@ def bootstrap_analyse_stats(
         if idx
         else f"{prefix}bootstrap_statistics.json"
     )
-    with open(json_filename, "w") as f:
+    with open(json_filename, "w", encoding="utf-8") as f:
         json.dump(distrs, f, indent=2, default=json_numpy_converter)
     logging.info(f"Saved statistics to {json_filename}")
 
@@ -814,7 +814,7 @@ def bootstrap_analyse_stats(
             if idx
             else f"{prefix}bootstrap_statistics_filtered.json"
         )
-        with open(json_filename_filtered, "w") as f:
+        with open(json_filename_filtered, "w", encoding="utf-8") as f:
             json.dump(distrs_filtered, f, indent=2, default=json_numpy_converter)
         logging.info(f"Saved filtered statistics to {json_filename_filtered}")
 

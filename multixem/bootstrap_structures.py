@@ -129,7 +129,7 @@ def unrestrain(geometry_objects_ref, structure_file):
         restraints_lines.append(restraint)
 
     restraints_filename = "restraints.txt"
-    with open(restraints_filename, "w") as f:
+    with open(restraints_filename, "w", encoding="utf-8") as f:
         for line in restraints_lines:
             f.write(line + "\n")
     logging.info(f"Saved unrestrained geometry to {restraints_filename}")
@@ -508,7 +508,7 @@ def select_cids_for_geometry_analysis(geometry_cids_file: str) -> list[dict]:
     """
     objects_geom = []
     if geometry_cids_file and os.path.isfile(geometry_cids_file):
-        with open(geometry_cids_file) as f:
+        with open(geometry_cids_file, encoding="utf-8") as f:
             for line in f:
                 if not line.strip():
                     continue
@@ -1647,7 +1647,7 @@ def bootstrap_analyse_structures(
             if idx
             else f"{prefix}bootstrap_floating_origin_analysis.json"
         )
-        with open(floating_origin_json_filename, "w") as f:
+        with open(floating_origin_json_filename, "w", encoding="utf-8") as f:
             json.dump(floating_origin_dict, f, indent=2, default=json_numpy_converter)
         logging.info(
             f"Floating origin analysis results written to"

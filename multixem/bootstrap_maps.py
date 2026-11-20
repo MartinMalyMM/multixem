@@ -485,7 +485,7 @@ def bootstrap_mean_map(
                 if idx
                 else f"{prefix}bootstrap_map_scaling_stats.json"
             )
-            with open(json_filename, "w") as f_json:
+            with open(json_filename, "w", encoding="utf-8") as f_json:
                 json.dump(
                     bin_stats_bootstrap_scale,
                     f_json,
