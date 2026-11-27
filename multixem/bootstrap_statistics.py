@@ -7,13 +7,153 @@ import re
 import gemmi
 import matplotlib
 import matplotlib.pyplot as plt
-import matplotlib.ticker as ticker
 import numpy
 import pandas
 from .tools import filename_replace_char, json_numpy_converter
 
 
 matplotlib.use("Agg")
+
+
+# Plot styling: fixed categorical order (colour-blind validated), neutral inks
+SERIES_COLOURS = [
+    "#257de0",  # blue
+    "#f47230",  # orange
+    "#00b894",  # aqua
+    "#f2a600",  # yellow
+    "#ee7fac",  # magenta
+    "#008a17",  # green
+    "#6a4ce2",  # violet
+    "#ec4647",  # red
+]
+INK_PRIMARY = "#191919"
+INK_SECONDARY = "#666666"
+GRID_COLOUR = "#e4e4e4"
+DIAGONAL_COLOUR = "#999999"  # y = x lines
+BAR_IN_SIGMA = "#9a9a9a"
+BAR_OUT_SIGMA = "#cfcfcf"
+PLOT_DPI = 96
+
+
+def _style_axes(ax: matplotlib.axes.Axes, grid_axis: str = "both") -> None:
+    """Apply a clean, recessive style: no top/right spines, light grid below data."""
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(INK_SECONDARY)
+    ax.tick_params(colors=INK_SECONDARY, labelcolor=INK_PRIMARY, labelsize=10)
+    ax.xaxis.label.set_color(INK_PRIMARY)
+    ax.yaxis.label.set_color(INK_PRIMARY)
+    ax.title.set_color(INK_PRIMARY)
+    ax.grid(axis=grid_axis, color=GRID_COLOUR, linewidth=0.8)
+
+
+def _pretty_label(col: str) -> str:
+    """Turn column names like 'sigma_b_iso_deposit' into 'σ(B_iso) deposited'."""
+    match = re.match(r"^sigma_(.+?)(_deposit)?$", col)
+    if not match:
+        return col.replace("_", " ")
+    quantity = {"b": "B", "b_iso": "B_iso"}.get(match.group(1), match.group(1))
+    source = "deposited" if match.group(2) else "bootstrap"
+    return f"σ({quantity}) {source}"
+
+
+def _plot_filename(
+    kind: str, label: str, idx: int = 0, prefix: str = "", filtered: bool = False
+) -> str:
+    """PNG filename,
+    e.g. '{prefix}group{idx}_bootstrap_{kind}_{label}[_filtered].png'."""
+    filename = filename_replace_char(f"{kind}_{label}")
+    if idx:
+        filename = f"{prefix}group{idx}_bootstrap_{filename}"
+    else:
+        filename = f"{prefix}{filename}"
+    if filtered:
+        filename = f"{filename}_filtered"
+    return f"{filename}.png"
+
+
+def _axis_limits(
+    min_val: float, max_val: float, ref: dict[str, float]
+) -> tuple[float, float]:
+    """Data range extended to include reference values, plus a 5% buffer."""
+    for ref_value in ref.values():
+        min_val = min(min_val, ref_value)
+        max_val = max(max_val, ref_value)
+    buffer = (max_val - min_val) * 0.05
+    return min_val - buffer, max_val + buffer
+
+
+def _plot_histogram_bars(ax: matplotlib.axes.Axes, distr: dict, hist: dict) -> None:
+    """Histogram as frequencies; bins within mean ± stdev are darker."""
+    bin_centers = (hist["bins"][:-1] + hist["bins"][1:]) / 2
+    in_sigma = abs(bin_centers - distr["mean"]) <= distr["stdev"]
+    ax.bar(
+        hist["bins"][:-1],
+        hist["counts"] / hist["counts"].sum(),
+        width=numpy.diff(hist["bins"]),
+        align="edge",
+        color=numpy.where(in_sigma, BAR_IN_SIGMA, BAR_OUT_SIGMA),
+        edgecolor="white",
+    )
+    # empty patch only for the legend (the bars have two colours)
+    # ax.fill_between([], [], color=BAR_IN_SIGMA, label="Bins within mean ± St.Dev.")
+    ax.set_ylabel("Frequency", fontsize=13)
+
+
+def _plot_stat_lines(
+    ax: matplotlib.axes.Axes,
+    distr: dict,
+    ref: dict[str, float],
+    linewidth: float = 2.5,
+) -> None:
+    """Vertical lines for mean, median and reference values."""
+    ax.axvline(
+        distr["mean"],
+        color=SERIES_COLOURS[0],
+        linestyle="-",
+        linewidth=linewidth,
+        label=(
+            "Mean ± St.Dev. ="
+            f" {match_sigfigs(distr['mean'], distr['stdev'])} ± {distr['stdev']:.2g}"
+        ),
+    )
+    ax.axvline(
+        distr["median"],
+        color=SERIES_COLOURS[1],
+        linestyle="--",
+        linewidth=linewidth,
+        label=(
+            "Median ± MAD ="
+            f" {match_sigfigs(distr['median'], distr['mad'])} ± {distr['mad']:.2g}"
+        ),
+    )
+    for i, (stat_ref_label, stat_value) in enumerate(ref.items()):
+        ax.axvline(
+            stat_value,
+            color=SERIES_COLOURS[(2 + i) % len(SERIES_COLOURS)],
+            linestyle="-.",
+            linewidth=linewidth,
+            label=(
+                "From single refinement:"
+                f" {stat_ref_label} = {match_sigfigs(stat_value, distr['stdev'])}"
+            ),
+        )
+
+
+def _legend(ax: matplotlib.axes.Axes, n: int, handles: list | None = None) -> None:
+    """Legend inside the plot area with a slightly transparent frame."""
+    kwargs = dict(
+        title=f"n = {n}",
+        alignment="left",
+        loc="best",
+        framealpha=0.8,
+    )
+    if handles:
+        ax.legend(handles=handles, **kwargs)
+    else:
+        ax.legend(**kwargs)
 
 
 def match_sigfigs(value: float, ref: float) -> str:
@@ -108,26 +248,70 @@ def df_scatter_plot(
         ax.set_axisbelow(True)
         for j, y_col in enumerate(y_group):
             if not per_element:
-                ax.scatter(df[x_cols[i]], df[y_col], marker=".", label=y_col, alpha=0.5)
-                ax.set_xlabel(x_cols[i])
-                ax.set_title(x_cols[i] + " vs " + ", ".join(y_group))
-                ax.legend(loc="upper left")
+                ax.scatter(
+                    df[x_cols[i]],
+                    df[y_col],
+                    s=14,
+                    color=SERIES_COLOURS[j % len(SERIES_COLOURS)],
+                    edgecolors="none",
+                    alpha=0.55,
+                )
+                ax.set_xlabel(_pretty_label(x_cols[i]), fontsize=12)
                 x_max_i = df_filt[x_cols[i]].max()
                 y_max_i = df_filt[y_col].max()
                 axis_limit = max(x_max_i, y_max_i) * 1.05
+                ax.plot(
+                    [0, axis_limit],
+                    [0, axis_limit],
+                    color=DIAGONAL_COLOUR,
+                    linestyle="--",
+                    linewidth=1,
+                )
                 ax.set_xlim(0, axis_limit)
                 ax.set_ylim(0, axis_limit)
                 ax.set_aspect("equal", adjustable="box")
+                pair = df_filt[[x_cols[i], y_col]].dropna()
+                diff = pair[y_col] - pair[x_cols[i]]
+                stats_text = f"n = {len(pair)}"
+                stats_text += f"\nRMSD = {numpy.sqrt(numpy.mean(diff**2)):.3g}"
+                r = numpy.corrcoef(pair[x_cols[i]], pair[y_col])[0, 1]
+                stats_text += f"\nCorrelation = {r:.3f}"
+                # statistics in a legend box (only legends can use loc="best"),
+                # as the label of one invisible, zero-width entry
+                ax.legend(
+                    handles=[plt.Line2D([], [], linestyle="none", label=stats_text)],
+                    handlelength=0,
+                    handletextpad=0,
+                    loc="best",
+                    framealpha=0.8,
+                )
             else:  # per_element
                 ax.scatter(
                     df["atomic_number"] + j * 0.2,
                     df[y_col],
-                    marker=".",
-                    label=y_col,
-                    alpha=0.5,
+                    s=10,
+                    color=SERIES_COLOURS[j % len(SERIES_COLOURS)],
+                    edgecolors="none",
+                    label=_pretty_label(y_col),
+                    alpha=0.45,
                 )
-                ax.set_title(", ".join(y_group) + " per element")
-                ax.legend()
+                medians = df.groupby("atomic_number")[y_col].median()
+                ax.hlines(
+                    medians.values,
+                    medians.index + j * 0.2 - 0.08,
+                    medians.index + j * 0.2 + 0.08,
+                    color=BAR_IN_SIGMA,
+                    linewidth=2,
+                    zorder=0.9,  # below the data points (scatter has zorder 1)
+                    label="median" if j == len(y_group) - 1 else None,
+                )
+                ax.legend(loc="best", framealpha=0.8, markerscale=2)
+                # element symbols instead of atomic numbers
+                elements = sorted(df["atomic_number"].unique())
+                ax.set_xticks([z + (len(y_group) - 1) * 0.1 for z in elements])
+                ax.set_xticklabels([gemmi.Element(int(z)).name for z in elements])
+                ax.set_xlabel("Element", fontsize=12)
+                ax.set_ylabel(_pretty_label(y_group[0]).split(" ")[0], fontsize=12)
             if not per_element:
                 if "sigma_b" not in y_col:
                     pass
@@ -141,15 +325,15 @@ def df_scatter_plot(
                     max_y_b = max(max_y_b, max_y_b_candidate)
                     ax.set_ylim(0, max_y_b * 1.05)
         if len(y_group) == 1:
-            ax.set_ylabel(y_group[0])
-        ax.grid()
+            ax.set_ylabel(_pretty_label(y_group[0]), fontsize=12)
+        _style_axes(ax, grid_axis="both" if not per_element else "y")
 
     # Hide unused axes if any
     for j in range(i + 1, len(axes)):
         fig.delaxes(axes[j])
 
     plt.tight_layout()
-    plt.savefig(filename)
+    plt.savefig(filename, dpi=PLOT_DPI)
     plt.close()
 
 
@@ -300,272 +484,122 @@ def analyse_distribution(
 
 
 def plot_histogram(
-    values: list[float] | numpy.ndarray,
+    distr: dict,
+    hist: dict,
     xlabel: str,
     ref: dict[str, float] = {},
     idx: int = 0,
     prefix: str = "",
-    outlier_factor: float = 3.0,
-) -> tuple[dict, dict, pandas.DataFrame | None]:
+) -> None:
     """
     Plot a histogram of the data and save as PNG.
 
     Args:
-        values (list or numpy array): Data to plot.
+        distr (dict): Summary statistics from analyse_distribution().
+        hist (dict): Histogram {"bins": ..., "counts": ...}
+                     from analyse_distribution().
         xlabel (str): Label for the x-axis and the output file.
         ref (dict): Reference values for the plot {label: value}.
         idx (int): Index for naming the output file (applies if not set to 0).
         prefix (str): Prefix for the output filename.
-        outlier_factor (float): Factor for determining outliers.
     """
-    distr, hist, outliers = analyse_distribution(
-        values, xlabel, idx=idx, prefix=prefix, outlier_factor=outlier_factor
-    )
-    min_val = distr["min"]
-    max_val = distr["max"]
-    if ref:
-        for ref_value in ref.values():
-            min_val = min(min_val, ref_value)
-            max_val = max(max_val, ref_value)
-
+    if not distr or not hist:
+        logging.warning(f"No values to plot for {xlabel}, histogram skipped.")
+        return
     plt.figure(figsize=(8, 6))
-    plt.bar(
-        hist["bins"][:-1],
-        hist["counts"],
-        width=numpy.diff(hist["bins"]),
-        align="edge",
-        alpha=0.7,
-    )
-    plt.xlabel(xlabel)
-    plt.ylabel("Frequency")
-    plt.gca().yaxis.set_major_locator(
-        ticker.MaxNLocator(integer=True)
-    )  # Ensure integer y-axis labels
-    buffer = (max_val - min_val) * 0.05  # 5% buffer around the data range
-    plt.xlim(min_val - buffer, max_val + buffer)
-    plt.axvline(
-        distr["mean"],
-        color="blue",
-        linestyle="--",
-        label=(
-            "Mean ± St.Dev. ="
-            f" {match_sigfigs(distr['mean'], distr['stdev'])} ± {distr['stdev']:.2g}"
-        ),
-    )
-    plt.axvline(
-        distr["median"],
-        color="green",
-        linestyle="--",
-        label=(
-            "Median ± MAD ="
-            f" {match_sigfigs(distr['median'], distr['mad'])} ± {distr['mad']:.2g}"
-        ),
-    )
-    for stat_ref_label, stat_value in ref.items():
-        plt.axvline(
-            stat_value,
-            color="orange",
-            linestyle="--",
-            label=(
-                "From single refinement:"
-                f" {stat_ref_label} = {match_sigfigs(stat_value, distr['stdev'])}"
-            ),
-        )
-    plt.grid(axis="y", alpha=0.7)
+    ax = plt.gca()
+    _plot_histogram_bars(ax, distr, hist)
+    _plot_stat_lines(ax, distr, ref)
+    plt.xlabel(xlabel, fontsize=13)
+    plt.xlim(_axis_limits(distr["min"], distr["max"], ref))
+    _style_axes(ax, grid_axis="y")
+    _legend(ax, distr["n"])
     plt.tight_layout()
-    plt.legend(title=f"n = {len(values)}")
-    png_filename = filename_replace_char(f"histogram_{xlabel}.png")
-    if idx:
-        png_filename = f"{prefix}group{idx}_bootstrap_{png_filename}"
-    else:
-        png_filename = f"{prefix}{png_filename}"
-    plt.savefig(png_filename)
+    png_filename = _plot_filename("histogram", xlabel, idx, prefix)
+    plt.savefig(png_filename, dpi=PLOT_DPI, bbox_inches="tight")
     plt.close()
     logging.info(f"Saved histogram to {png_filename}")
-
-    return distr, hist, outliers
 
 
 def scatter_plot_histogram(
     x: list[float] | numpy.ndarray,
     y: list[float] | numpy.ndarray,
+    distr: dict,
+    hist: dict,
     label: str,
+    xlabel: str,
+    ylabel: str,
     stat_ref: dict[str, float] = {},
     idx: int = 0,
     prefix: str = "",
     filtered: bool = True,
-    outlier_factor: float = 3.0,
-) -> tuple[dict, dict, pandas.DataFrame | None]:
+) -> None:
     """
-    Plot a scatter plot of x vs y including histograms and save as PNG.
+    Plot a scatter plot of y vs x with a histogram of x above,
+    and save as PNG.
 
     Args:
-        x (list or numpy array): Data for the x-axis.
-        y (list or numpy array): Data for the y-axis.
-        label (str): Label for the axes and the output file.
+        x (list or numpy array): Values for the x-axis and the histogram.
+        y (list or numpy array): Values for the y-axis.
+        distr (dict): Summary statistics of x from analyse_distribution().
+        hist (dict): Histogram of x from analyse_distribution().
+        label (str): Name of the quantity for the output file.
+        xlabel (str): Label for the x-axis.
+        ylabel (str): Label for the y-axis.
         stat_ref (dict): Reference statistic for the plot {label: value}.
         idx (int): Index for naming the output file (applies if not set to 0).
         prefix (str): Prefix for the output filename.
-        filtered (bool): Whether the values are already filtered.
-        outlier_factor (float): Factor for determining outliers.
-
-    Returns:
-        tuple: (distr, distr_init, outliers):
-            - distr (dict): Summary statistics of x (mean, stdev, median, q1, q3,
-              iqr, mad, min, max, n), see analyse_distribution().
-              The histogram and values of x are also saved to CSV files.
-            - distr_init (dict): The same summary statistics of y (not saved).
-            - outliers (pandas.DataFrame or None): Outliers of x outside
-              [q1 - outlier_factor * iqr, q3 + outlier_factor * iqr], with
-              columns "index" (position in x) and "value"; None if there are none.
+        filtered (bool): Whether the values are already filtered
+                         (reflected in the output filename).
     """
     if len(x) != len(y):
         raise ValueError("x and y must have the same length.")
-
-    distr, hist, outliers = analyse_distribution(
-        x,
-        label,
-        idx=idx,
-        prefix=prefix,
-        filtered=filtered,
-        outlier_factor=outlier_factor,
-    )
-    distr_init, _, _ = analyse_distribution(
-        y,
-        label,
-        idx=idx,
-        prefix=prefix,
-        filtered=filtered,
-        save=False,
-        outlier_factor=outlier_factor,
-    )
-    min_val = min(min(x), min(y))
-    max_val = max(max(x), max(y))
-    if stat_ref:
-        for ref_value in stat_ref.values():
-            min_val = min(min_val, ref_value)
-            max_val = max(max_val, ref_value)
-    buffer = (max_val - min_val) * 0.05  # 5% buffer around the data range
+    if not distr or not hist:
+        logging.warning(f"No values to plot for {label}, scatter plot skipped.")
+        return
+    lims = _axis_limits(min(min(x), min(y)), max(max(x), max(y)), stat_ref)
 
     fig, axs = plt.subplot_mosaic(
         [["histx"], ["scatter"]],
         sharex=True,
-        figsize=(7, 9),
+        figsize=(7, 11),
         height_ratios=(1, 2),
         layout="constrained",
     )
-
     ax = axs["scatter"]
     ax_histx = axs["histx"]
 
-    """
-    binwidth = 0.25
-    xymax = max(numpy.max(numpy.abs(x)), numpy.max(numpy.abs(y)))
-    lim = (int(xymax/binwidth) + 1) * binwidth
+    ax.scatter(
+        x,
+        y,
+        s=14,
+        color=SERIES_COLOURS[0],
+        edgecolors="none",
+        alpha=float(numpy.clip(100 / len(x), 0.2, 0.6)),
+    )
+    (line_y_x,) = ax.plot(  # line y=x
+        lims, lims, color=DIAGONAL_COLOUR, linestyle="--", linewidth=1, label="y = x"
+    )
+    _plot_stat_lines(ax, distr, stat_ref, linewidth=1.5)
+    ax.set_xlabel(xlabel, fontsize=13)
+    ax.set_ylabel(ylabel, fontsize=13)
+    ax.set_xlim(lims)
+    ax.set_ylim(lims)
+    _style_axes(ax)
 
-    bins = numpy.arange(-lim, lim + binwidth, binwidth)
-    """
-
-    ax.scatter(x, y, alpha=0.1)
-    ax.plot(  # line y=x
-        [min_val - buffer, max_val + buffer],
-        [min_val - buffer, max_val + buffer],
-        color="gray",
-        linestyle="--",
-        alpha=0.7,
-    )
-    ax.axvline(
-        distr["mean"],
-        color="blue",
-        linestyle="--",
-        label=(
-            "Mean ± St.Dev. ="
-            f" {match_sigfigs(distr['mean'], distr['stdev'])} ± {distr['stdev']:.2g}"
-        ),
-    )
-    ax.axvline(
-        distr["median"],
-        color="green",
-        linestyle="--",
-        label=(
-            "Median ± MAD ="
-            f" {match_sigfigs(distr['median'], distr['mad'])} ± {distr['mad']:.2g}"
-        ),
-    )
-    for stat_ref_label, stat_value in stat_ref.items():
-        ax.axvline(
-            stat_value,
-            color="orange",
-            linestyle="--",
-            label=(
-                "From single refinement:"
-                f" {stat_ref_label} = {match_sigfigs(stat_value, distr['stdev'])}"
-            ),
-        )
-    ax.set_xlabel(f"Refined {label}")
-    ax.set_ylabel(f"Initial {label}")
-    ax.set_xlim(min_val - buffer, max_val + buffer)
-    ax.set_ylim(min_val - buffer, max_val + buffer)
-    ax.set_aspect("equal", adjustable="box")
-    ax.grid(True, alpha=0.7)
-    ax.legend(title=f"n = {len(x)}")
-
-    ax_histx.bar(
-        hist["bins"][:-1],
-        hist["counts"],
-        width=numpy.diff(hist["bins"]),
-        align="edge",
-        alpha=0.7,
-    )
+    _plot_histogram_bars(ax_histx, distr, hist)
+    _plot_stat_lines(ax_histx, distr, stat_ref)
     ax_histx.tick_params(axis="x", labelbottom=False)
-    ax_histx.set_ylabel("Frequency")
-    # plt.xlabel(xlabel)
-    ax_histx.yaxis.set_major_locator(
-        ticker.MaxNLocator(integer=True)
-    )  # Ensure integer y-axis labels
-    ax_histx.axvline(
-        distr["mean"],
-        color="blue",
-        linestyle="--",
-        label=(
-            "Mean ± St.Dev. ="
-            f" {match_sigfigs(distr['mean'], distr['stdev'])} ± {distr['stdev']:.2g}"
-        ),
-    )
-    ax_histx.axvline(
-        distr["median"],
-        color="green",
-        linestyle="--",
-        label=(
-            "Median ± MAD ="
-            f" {match_sigfigs(distr['median'], distr['mad'])} ± {distr['mad']:.2g}"
-        ),
-    )
-    for stat_ref_label, stat_value in stat_ref.items():
-        ax_histx.axvline(
-            stat_value,
-            color="orange",
-            linestyle="--",
-            label=(
-                "From single refinement:"
-                f" {stat_ref_label} = {match_sigfigs(stat_value, distr['stdev'])}"
-            ),
-        )
-    ax_histx.grid(axis="y", alpha=0.7)
+    _style_axes(ax_histx, grid_axis="y")
 
-    png_filename_base = filename_replace_char(f"scatter_histogram_{label}")
-    if idx:
-        png_filename_base = f"{prefix}group{idx}_bootstrap_{png_filename_base}"
-    else:
-        png_filename_base = f"{prefix}{png_filename_base}"
-    if filtered:
-        png_filename_base = f"{png_filename_base}_filtered"
-    png_filename = f"{png_filename_base}.png"
-    fig.savefig(png_filename)
+    # one legend in the scatter plot: bars and lines from histx, then y = x
+    handles = ax_histx.get_legend_handles_labels()[0] + [line_y_x]
+    _legend(ax, len(x), handles)
+
+    png_filename = _plot_filename("scatter_histogram", label, idx, prefix, filtered)
+    fig.savefig(png_filename, dpi=PLOT_DPI, bbox_inches="tight")
     logging.info(f"Saved scatter plot with histogram to {png_filename}")
     plt.close(fig)
-
-    return distr, distr_init, outliers
 
 
 def bootstrap_analyse_stats(
@@ -740,10 +774,20 @@ def bootstrap_analyse_stats(
             stat_ref = {
                 stats_ref_equivalents[stat]: data_ref[stats_ref_equivalents[stat]]
             }
-        distr, distr_init, llweight_outliers = scatter_plot_histogram(
+        distr, hist, llweight_outliers = analyse_distribution(
+            data_overall_dict[stat], stat, idx=idx, prefix=prefix
+        )
+        distr_init, _, _ = analyse_distribution(
+            data_overall_init_dict[stat], stat, save=False
+        )
+        scatter_plot_histogram(
             data_overall_dict[stat],
             data_overall_init_dict[stat],
+            distr,
+            hist,
             stat,
+            f"Refined {stat}",
+            f"Initial {stat}",
             stat_ref,
             idx,
             prefix,
@@ -797,10 +841,24 @@ def bootstrap_analyse_stats(
                 stat_ref = {
                     stats_ref_equivalents[stat]: data_ref[stats_ref_equivalents[stat]]
                 }
-            distr_filtered, distr_init_filtered, _ = scatter_plot_histogram(
+            distr_filtered, hist_filtered, _ = analyse_distribution(
+                data_overall_filtered_dict[stat],
+                stat,
+                idx=idx,
+                prefix=prefix,
+                filtered=True,
+            )
+            distr_init_filtered, _, _ = analyse_distribution(
+                data_overall_init_filtered_dict[stat], stat, save=False
+            )
+            scatter_plot_histogram(
                 data_overall_filtered_dict[stat],
                 data_overall_init_filtered_dict[stat],
+                distr_filtered,
+                hist_filtered,
                 stat,
+                f"Refined {stat}",
+                f"Initial {stat}",
                 stat_ref,
                 idx,
                 prefix,

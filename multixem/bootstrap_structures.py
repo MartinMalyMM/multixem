@@ -8,7 +8,11 @@ from importlib import resources
 import gemmi
 import numpy
 import pandas
-from .bootstrap_statistics import df_scatter_plot, plot_histogram
+from .bootstrap_statistics import (
+    analyse_distribution,
+    df_scatter_plot,
+    plot_histogram,
+)
 from .tools import (
     # CID2RefmacRestraint,
     # CRA2CID,
@@ -1043,7 +1047,7 @@ def bootstrap_analyse_structures(
             mean_b_values_per_structure (numpy.ndarray): Mean B-value of each
                 structure model, shape (n_structures,).
             b_values_distr (dict): Distribution statistics of these mean B-values
-                from plot_histogram().
+                from analyse_distribution().
         Also writes the statistics in '{prefix}group{idx}_bootstrap_mean_stats.csv'
         and the mean structure to '{prefix}group{idx}_bootstrap_mean_structure.mmcif'
         where the joint sigma of coordinates is saved as B-value.
@@ -1277,9 +1281,17 @@ def bootstrap_analyse_structures(
             obj["values"] = numpy.array(obj["values"])
             obj["mean"] = numpy.nanmean(obj["values"])
             obj["std"] = numpy.nanstd(obj["values"], ddof=1)
-            plot_histogram(
+            xlabel = f"occupancy {obj['atom1']}"
+            distr, hist, _ = analyse_distribution(
                 obj["values"],
-                f"occupancy {obj['atom1']}",
+                xlabel,
+                idx=idx,
+                prefix=prefix,
+            )
+            plot_histogram(
+                distr,
+                hist,
+                xlabel,
                 obj_occ_refs[i],
                 idx,
                 prefix,
@@ -1290,9 +1302,17 @@ def bootstrap_analyse_structures(
             obj["values"] = numpy.array(obj["values"])
             obj["mean"] = numpy.nanmean(obj["values"])
             obj["std"] = numpy.nanstd(obj["values"], ddof=1)
-            plot_histogram(
+            xlabel = f"distance {obj['atom1']} {obj['atom2']}"
+            distr, hist, _ = analyse_distribution(
                 obj["values"],
-                f"distance {obj['atom1']} {obj['atom2']}",
+                xlabel,
+                idx=idx,
+                prefix=prefix,
+            )
+            plot_histogram(
+                distr,
+                hist,
+                xlabel,
                 obj_bond_refs[i],
                 idx,
                 prefix,
@@ -1304,18 +1324,36 @@ def bootstrap_analyse_structures(
             obj["mean"] = circular_mean_deg(obj["values"])
             obj["std"] = circular_std_deg(obj["values"])
             if obj["type"] == "angle":
-                plot_histogram(
+                xlabel = f"angle {obj['atom1']} {obj['atom2']} {obj['atom3']}"
+                distr, hist, _ = analyse_distribution(
                     obj["values"],
-                    f"angle {obj['atom1']} {obj['atom2']} {obj['atom3']}",
+                    xlabel,
+                    idx=idx,
+                    prefix=prefix,
+                )
+                plot_histogram(
+                    distr,
+                    hist,
+                    xlabel,
                     obj_angle_torsion_refs[i],
                     idx,
                     prefix,
                 )
             else:  # torsion
-                plot_histogram(
-                    obj["values"],
+                xlabel = (
                     f"torsion angle"
-                    f" {obj['atom1']} {obj['atom2']} {obj['atom3']} {obj['atom4']}",
+                    f" {obj['atom1']} {obj['atom2']} {obj['atom3']} {obj['atom4']}"
+                )
+                distr, hist, _ = analyse_distribution(
+                    obj["values"],
+                    xlabel,
+                    idx=idx,
+                    prefix=prefix,
+                )
+                plot_histogram(
+                    distr,
+                    hist,
+                    xlabel,
                     obj_angle_torsion_refs[i],
                     idx,
                     prefix,
@@ -1414,8 +1452,11 @@ def bootstrap_analyse_structures(
     std_occupancies = numpy.std(occupancies, ddof=1, axis=1)  # shape: (n_atoms,)
 
     mean_b_values_per_structure = numpy.mean(b_values, axis=0)  # shape: (n_structures,)
-    b_values_distr, _, _ = plot_histogram(
-        mean_b_values_per_structure, "Average B-value", ref_b_value, idx, prefix
+    b_values_distr, b_values_hist, _ = analyse_distribution(
+        mean_b_values_per_structure, "Average B-value", idx=idx, prefix=prefix
+    )
+    plot_histogram(
+        b_values_distr, b_values_hist, "Average B-value", ref_b_value, idx, prefix
     )
 
     keys_u_aniso = [
@@ -1582,64 +1623,122 @@ def bootstrap_analyse_structures(
         floating_origin_dict = dict()
         for d in range(3):
             if d in eigenindices_nonzero:
-                floating_origin_dict[f"alpha_frac_{'xyz'[d]}"], _, _ = plot_histogram(
+                xlabel = f"mean shift, fractional coordinates ({'xyz'[d]} direction)"
+                distr, hist, _ = analyse_distribution(
                     alphas_frac[d],
-                    f"mean shift, fractional coordinates ({'xyz'[d]} direction)",
-                    ref={},
+                    xlabel,
                     idx=idx,
                     prefix=prefix,
                     outlier_factor=99,
                 )
-                floating_origin_dict[f"alpha_cart_{'xyz'[d]}"], _, _ = plot_histogram(
+                plot_histogram(
+                    distr,
+                    hist,
+                    xlabel,
+                    ref={},
+                    idx=idx,
+                    prefix=prefix,
+                )
+                floating_origin_dict[f"alpha_frac_{'xyz'[d]}"] = distr
+                xlabel = f"mean shift, Cartesian coordinates ({'xyz'[d]} direction)"
+                distr, hist, _ = analyse_distribution(
                     alphas_cart[d],
-                    f"mean shift, Cartesian coordinates ({'xyz'[d]} direction)",
-                    ref={},
+                    xlabel,
                     idx=idx,
                     prefix=prefix,
                     outlier_factor=99,
                 )
-                floating_origin_dict[f"sum_coords_diff_frac_sq_{'xyz'[d]}"], _, _ = (
-                    plot_histogram(
-                        sum_coords_diff_frac_sq_xyz[d],
-                        "sum of coordinate differences squared,"
-                        f" calculated in fractional coordinates ({'xyz'[d]} direction)",
-                        ref={},
-                        idx=idx,
-                        prefix=prefix,
-                        outlier_factor=99,
-                    )
+                plot_histogram(
+                    distr,
+                    hist,
+                    xlabel,
+                    ref={},
+                    idx=idx,
+                    prefix=prefix,
                 )
-                (
-                    floating_origin_dict[f"sum_coords_diff_frac_sq_shifted_{'xyz'[d]}"],
-                    _,
-                    _,
-                ) = plot_histogram(
-                    sum_coords_diff_frac_sq_shifted_xyz[d],
+                floating_origin_dict[f"alpha_cart_{'xyz'[d]}"] = distr
+                xlabel = (
+                    "sum of coordinate differences squared,"
+                    f" calculated in fractional coordinates ({'xyz'[d]} direction)"
+                )
+                distr, hist, _ = analyse_distribution(
+                    sum_coords_diff_frac_sq_xyz[d],
+                    xlabel,
+                    idx=idx,
+                    prefix=prefix,
+                    outlier_factor=99,
+                )
+                plot_histogram(
+                    distr,
+                    hist,
+                    xlabel,
+                    ref={},
+                    idx=idx,
+                    prefix=prefix,
+                )
+                floating_origin_dict[f"sum_coords_diff_frac_sq_{'xyz'[d]}"] = distr
+                xlabel = (
                     "sum of coordinate differences squared after shift,"
-                    f" calculated in fractional coordinates ({'xyz'[d]} direction)",
-                    ref={},
+                    f" calculated in fractional coordinates ({'xyz'[d]} direction)"
+                )
+                distr, hist, _ = analyse_distribution(
+                    sum_coords_diff_frac_sq_shifted_xyz[d],
+                    xlabel,
                     idx=idx,
                     prefix=prefix,
                     outlier_factor=99,
                 )
-        floating_origin_dict["sum_coords_diff_frac_sq"], _, _ = plot_histogram(
-            sum_coords_diff_frac_sq,
+                plot_histogram(
+                    distr,
+                    hist,
+                    xlabel,
+                    ref={},
+                    idx=idx,
+                    prefix=prefix,
+                )
+                floating_origin_dict[f"sum_coords_diff_frac_sq_shifted_{'xyz'[d]}"] = (
+                    distr
+                )
+        xlabel = (
             "sum of coordinate differences squared,"
-            " calculated in fractional coordinates",
-            ref={},
+            " calculated in fractional coordinates"
+        )
+        distr, hist, _ = analyse_distribution(
+            sum_coords_diff_frac_sq,
+            xlabel,
             idx=idx,
             prefix=prefix,
             outlier_factor=99,
         )
-        floating_origin_dict["sum_coords_diff_frac_sq_shifted"], _, _ = plot_histogram(
-            sum_coords_diff_frac_sq_shifted,
+        plot_histogram(
+            distr,
+            hist,
+            xlabel,
+            ref={},
+            idx=idx,
+            prefix=prefix,
+        )
+        floating_origin_dict["sum_coords_diff_frac_sq"] = distr
+        xlabel = (
             "sum of coordinate differences squared after shift,"
-            " calculated in fractional coordinates",
-            ref={},
+            " calculated in fractional coordinates"
+        )
+        distr, hist, _ = analyse_distribution(
+            sum_coords_diff_frac_sq_shifted,
+            xlabel,
             idx=idx,
             prefix=prefix,
             outlier_factor=99,
         )
+        plot_histogram(
+            distr,
+            hist,
+            xlabel,
+            ref={},
+            idx=idx,
+            prefix=prefix,
+        )
+        floating_origin_dict["sum_coords_diff_frac_sq_shifted"] = distr
         # mean_alpha_frac = numpy.mean(alphas_frac, axis=1)
         # mean_alpha_cart = numpy.mean(alphas_cart, axis=1)
         floating_origin_json_filename = (
