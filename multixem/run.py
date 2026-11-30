@@ -34,13 +34,14 @@ from .tools import (
     run_servalcat_sigmaa,
 )
 from .analyse_refinement import (
-    adp_analysis_histograms,
+    adp_analysis,
     compute_difference_maps,
     compute_structure_differences,
     write_coot_script,
 )
 from .bootstrap_dataset import bootstrap_dataset
 from .bootstrap_statistics import bootstrap_analyse_stats
+from .graphical_reports import adp_analysis_histograms
 from .bootstrap_structures import (
     # unrestrain,
     unrestrain_yaml,
@@ -2143,7 +2144,8 @@ def main() -> None:
             diffmaps=refined_mtzs,
             diffmaps_labels=("DELFWT", "PHDELWT"),
         )
-        adp_analysis_histograms(refined_mmcifs, prefix)
+        adp_results = {mmcif: adp_analysis(mmcif) for mmcif in refined_mmcifs}
+        adp_analysis_histograms(adp_results, prefix)
         if len(refined_mmcifs) >= 2:
             compute_structure_differences(refined_mmcifs)
             bin_stats_matrix, diffmaps, diffmaps_fwt = compute_difference_maps(

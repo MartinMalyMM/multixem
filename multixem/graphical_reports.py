@@ -451,3 +451,51 @@ def scatter_plot_histogram(
     fig.savefig(png_filename, dpi=PLOT_DPI, bbox_inches="tight")
     logging.info(f"Saved scatter plot with histogram to {png_filename}")
     plt.close(fig)
+
+
+def adp_analysis_histograms(
+    adp_results: dict[str, tuple[list[float], float, float, float, float, float]],
+    prefix: str = "",
+) -> str:
+    """
+    Plot ADP histograms of several structure models into one PNG.
+
+    Args:
+        adp_results (dict): {model path: result of adp_analysis()},
+            i.e. (ADP values, median, MAD, Q1, Q3, IQR).
+        prefix (str): Prefix for the output filename.
+    Returns:
+        str: Output PNG filename.
+    """
+    plt.figure(figsize=(8, 6))
+    max_value = 0.0
+    for modelPath, (values, median, mad, q1, q3, iqr) in adp_results.items():
+        max_value = max(max_value, max(values))
+        plt.hist(
+            values, alpha=0.7, histtype="step", label=f"{modelPath}", density=True
+        )  # bins=30, edgecolor='black'
+        plt.axvline(
+            median,
+            color="b",
+            linestyle="--",
+            label=f"Median = {median:.2f}; MAD = {mad:.2f}",
+            alpha=0.7,
+        )
+        plt.axvline(
+            q1,
+            color="r",
+            linestyle="--",
+            label=f"Q1 = {q1:.2f}; IQR = {iqr:.2f}",
+            alpha=0.7,
+        )
+        plt.axvline(q3, color="r", linestyle="--", label=f"Q3 = {q3:.2f}", alpha=0.7)
+    plt.xlabel("ADP (Atomic Displacement Parameter)")
+    plt.ylabel("Frequency")
+    plt.title("ADP Histogram")
+    plt.legend(loc="upper right")
+    plt.xlim(0, max_value * 1.1)
+    png_filename = f"{prefix}adp_histogram.png"
+    plt.savefig(png_filename)
+    plt.close()
+    # TODO: same histogram ranges
+    return png_filename

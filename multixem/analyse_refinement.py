@@ -4,8 +4,6 @@ import os
 import numpy
 import pandas
 import gemmi
-import matplotlib.pyplot as plt
-import matplotlib
 import logging
 from .tools import (
     write_bin_stats,
@@ -15,128 +13,91 @@ from .tools import (
     calc_scale_complex,
 )
 
-matplotlib.use("Agg")
 
+def adp_analysis(
+    modelPath: str,
+) -> tuple[list[float], float, float, float, float, float]:
+    """
+    Perform ADP analysis on a given structure model (mmCIF)
+    and return statistics.
 
-def adp_analysis_histograms(modelPaths: list[str], prefix: str = "") -> str:
-
-    def adp_analysis(
-        modelPath: str,
-    ) -> tuple[list[float], float, float, float, float, float]:
-        """
-        Perform ADP analysis on a given structure model (mmCIF)
-        and return statistics.
-
-        Args:
-            modelPath (str): Path to the mmCIF model file.
-        Returns:
-            tuple: Contains the following elements:
-                - adp_dict["All"] (list): List of all ADP values.
-                - median (float): Median of ADP values.
-                - mad (float): Median Absolute Deviation of ADP values.
-                - q1 (float): First quartile of ADP values.
-                - q3 (float): Third quartile of ADP values.
-                - iqr (float): Interquartile range of ADP values.
-        """
-        logging.info(f"Running ADP analysis for {modelPath}")
-        adp_dict: dict[str, list[float]] = {}
-        adp_per_resi: dict[str, dict[str, list]] = {}
-        adp_dict["All"] = []
-        cif_block = gemmi.cif.read(modelPath)[0]
-        st = gemmi.make_structure_from_block(cif_block)
-        # st = gemmi.read_structure(modelPath)
-        for model in st:
-            for chain in model:
-                polymer = chain.get_polymer()
-                ptype = polymer.check_polymer_type()
-                adp_dict[chain.name] = []
-                adp_per_resi[chain.name] = {"resi": [], "adp": [], "adp_sidechain": []}
-                for residue in chain:
-                    adp_this_resi = []
-                    adp_this_resi_sidechain = []
-                    for atom in residue:
-                        if not atom.is_hydrogen() and atom.occ > 0:
-                            if atom.aniso.nonzero():
-                                adp_atom = gemmi.calculate_b_est(atom)
-                            else:
-                                adp_atom = atom.b_iso
-                            adp_dict["All"].append(adp_atom)
-                            adp_dict[chain.name].append(adp_atom)
-                            if (
-                                residue.entity_type == gemmi.EntityType.Polymer
-                                and ptype
-                                in [
-                                    gemmi.PolymerType.PeptideL,
-                                    gemmi.PolymerType.PeptideD,
-                                ]
-                                and atom.name not in ["CA", "C", "O", "N", "OXT"]
-                            ):
-                                adp_this_resi_sidechain.append(adp_atom)
-                            else:
-                                adp_this_resi.append(adp_atom)
-                    try:
-                        if residue.seqid.num in adp_per_resi[chain.name]["resi"]:
-                            continue  # ignoring insertion codes, sorry
-                        adp_per_resi[chain.name]["resi"].append(residue.seqid.num)
-                        if adp_this_resi:
-                            adp_per_resi[chain.name]["adp"].append(
-                                numpy.mean(adp_this_resi)
-                            )
+    Args:
+        modelPath (str): Path to the mmCIF model file.
+    Returns:
+        tuple: Contains the following elements:
+            - adp_dict["All"] (list): List of all ADP values.
+            - median (float): Median of ADP values.
+            - mad (float): Median Absolute Deviation of ADP values.
+            - q1 (float): First quartile of ADP values.
+            - q3 (float): Third quartile of ADP values.
+            - iqr (float): Interquartile range of ADP values.
+    """
+    logging.info(f"Running ADP analysis for {modelPath}")
+    adp_dict: dict[str, list[float]] = {}
+    adp_per_resi: dict[str, dict[str, list]] = {}
+    adp_dict["All"] = []
+    cif_block = gemmi.cif.read(modelPath)[0]
+    st = gemmi.make_structure_from_block(cif_block)
+    # st = gemmi.read_structure(modelPath)
+    for model in st:
+        for chain in model:
+            polymer = chain.get_polymer()
+            ptype = polymer.check_polymer_type()
+            adp_dict[chain.name] = []
+            adp_per_resi[chain.name] = {"resi": [], "adp": [], "adp_sidechain": []}
+            for residue in chain:
+                adp_this_resi = []
+                adp_this_resi_sidechain = []
+                for atom in residue:
+                    if not atom.is_hydrogen() and atom.occ > 0:
+                        if atom.aniso.nonzero():
+                            adp_atom = gemmi.calculate_b_est(atom)
                         else:
-                            adp_per_resi[chain.name]["adp"].append(None)
-                        if adp_this_resi_sidechain:
-                            adp_per_resi[chain.name]["adp_sidechain"].append(
-                                numpy.mean(adp_this_resi_sidechain)
-                            )
+                            adp_atom = atom.b_iso
+                        adp_dict["All"].append(adp_atom)
+                        adp_dict[chain.name].append(adp_atom)
+                        if (
+                            residue.entity_type == gemmi.EntityType.Polymer
+                            and ptype
+                            in [
+                                gemmi.PolymerType.PeptideL,
+                                gemmi.PolymerType.PeptideD,
+                            ]
+                            and atom.name not in ["CA", "C", "O", "N", "OXT"]
+                        ):
+                            adp_this_resi_sidechain.append(adp_atom)
                         else:
-                            adp_per_resi[chain.name]["adp_sidechain"].append(None)
-                    except (KeyError, AttributeError) as e:
-                        logging.warning(
-                            f"Error processing residue {residue.seqid}"
-                            f" in chain {chain.name}: {e}"
+                            adp_this_resi.append(adp_atom)
+                try:
+                    if residue.seqid.num in adp_per_resi[chain.name]["resi"]:
+                        continue  # ignoring insertion codes, sorry
+                    adp_per_resi[chain.name]["resi"].append(residue.seqid.num)
+                    if adp_this_resi:
+                        adp_per_resi[chain.name]["adp"].append(
+                            numpy.mean(adp_this_resi)
                         )
+                    else:
+                        adp_per_resi[chain.name]["adp"].append(None)
+                    if adp_this_resi_sidechain:
+                        adp_per_resi[chain.name]["adp_sidechain"].append(
+                            numpy.mean(adp_this_resi_sidechain)
+                        )
+                    else:
+                        adp_per_resi[chain.name]["adp_sidechain"].append(None)
+                except (KeyError, AttributeError) as e:
+                    logging.warning(
+                        f"Error processing residue {residue.seqid}"
+                        f" in chain {chain.name}: {e}"
+                    )
 
-        median = float(numpy.median(adp_dict["All"]))
-        adp_all = numpy.asarray(adp_dict["All"])
-        mad = float(numpy.median(numpy.absolute(adp_all - median)))
-        q1 = float(numpy.quantile(adp_dict["All"], 0.25))
-        q3 = float(numpy.quantile(adp_dict["All"], 0.75))
-        iqr = q3 - q1
+    median = float(numpy.median(adp_dict["All"]))
+    adp_all = numpy.asarray(adp_dict["All"])
+    mad = float(numpy.median(numpy.absolute(adp_all - median)))
+    q1 = float(numpy.quantile(adp_dict["All"], 0.25))
+    q3 = float(numpy.quantile(adp_dict["All"], 0.75))
+    iqr = q3 - q1
 
-        return adp_dict["All"], median, mad, q1, q3, iqr
-
-    plt.figure(figsize=(8, 6))
-    max_value = 0.0
-    for modelPath in modelPaths:
-        values, median, mad, q1, q3, iqr = adp_analysis(modelPath)
-        max_value = max(max_value, max(values))
-        plt.hist(
-            values, alpha=0.7, histtype="step", label=f"{modelPath}", density=True
-        )  # bins=30, edgecolor='black'
-        plt.axvline(
-            median,
-            color="b",
-            linestyle="--",
-            label=f"Median = {median:.2f}; MAD = {mad:.2f}",
-            alpha=0.7,
-        )
-        plt.axvline(
-            q1,
-            color="r",
-            linestyle="--",
-            label=f"Q1 = {q1:.2f}; IQR = {iqr:.2f}",
-            alpha=0.7,
-        )
-        plt.axvline(q3, color="r", linestyle="--", label=f"Q3 = {q3:.2f}", alpha=0.7)
-    plt.xlabel("ADP (Atomic Displacement Parameter)")
-    plt.ylabel("Frequency")
-    plt.title("ADP Histogram")
-    plt.legend(loc="upper right")
-    plt.xlim(0, max_value * 1.1)
-    png_filename = f"{prefix}adp_histogram.png"
-    plt.savefig(png_filename)
-    # TODO: same histogram ranges
-    return png_filename
+    return adp_dict["All"], median, mad, q1, q3, iqr
 
 
 def compute_difference_maps_pair(
