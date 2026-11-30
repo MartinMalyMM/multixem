@@ -13,22 +13,19 @@ matplotlib.use("Agg")
 
 
 # Plot styling: fixed categorical order (colour-blind validated), neutral inks
-SERIES_COLOURS = [
-    "#257de0",  # blue
-    "#f47230",  # orange
-    "#00b894",  # aqua
-    "#f2a600",  # yellow
-    "#ee7fac",  # magenta
-    "#008a17",  # green
-    "#6a4ce2",  # violet
-    "#ec4647",  # red
-]
-INK_PRIMARY = "#191919"
+# matplotlib style "seaborn-v0_8-colorblind" with the 2nd and 3rd colour swapped:
+# blue, vermilion (orange), green, pink, yellow, light blue
+if "seaborn-v0_8-colorblind" in plt.style.library:
+    SERIES_COLOURS = plt.style.library["seaborn-v0_8-colorblind"][
+        "axes.prop_cycle"
+    ].by_key()["color"]
+    SERIES_COLOURS[1], SERIES_COLOURS[2] = SERIES_COLOURS[2], SERIES_COLOURS[1]
+else:
+    SERIES_COLOURS = plt.rcParamsDefault["axes.prop_cycle"].by_key()["color"]
 INK_SECONDARY = "#666666"
 GRID_COLOUR = "#e4e4e4"
-DIAGONAL_COLOUR = "#999999"  # y = x lines
-BAR_IN_SIGMA = "#9a9a9a"
-BAR_OUT_SIGMA = "#cfcfcf"
+GREY = "#999999"  # y = x lines, medians, bins within mean ± St.Dev.
+LIGHT_GREY = "#cfcfcf"  # bins outside mean ± St.Dev.
 PLOT_DPI = 96
 
 
@@ -39,10 +36,7 @@ def _style_axes(ax: matplotlib.axes.Axes, grid_axis: str = "both") -> None:
         ax.spines[side].set_visible(False)
     for side in ("left", "bottom"):
         ax.spines[side].set_color(INK_SECONDARY)
-    ax.tick_params(colors=INK_SECONDARY, labelcolor=INK_PRIMARY, labelsize=10)
-    ax.xaxis.label.set_color(INK_PRIMARY)
-    ax.yaxis.label.set_color(INK_PRIMARY)
-    ax.title.set_color(INK_PRIMARY)
+    ax.tick_params(color=INK_SECONDARY, labelsize=10)
     ax.grid(axis=grid_axis, color=GRID_COLOUR, linewidth=0.8)
 
 
@@ -91,11 +85,11 @@ def _plot_histogram_bars(ax: matplotlib.axes.Axes, distr: dict, hist: dict) -> N
         hist["counts"] / hist["counts"].sum(),
         width=numpy.diff(hist["bins"]),
         align="edge",
-        color=numpy.where(in_sigma, BAR_IN_SIGMA, BAR_OUT_SIGMA),
+        color=numpy.where(in_sigma, GREY, LIGHT_GREY),
         edgecolor="white",
     )
     # empty patch only for the legend (the bars have two colours)
-    # ax.fill_between([], [], color=BAR_IN_SIGMA, label="Bins within mean ± St.Dev.")
+    # ax.fill_between([], [], color=GREY, label="Bins within mean ± St.Dev.")
     ax.set_ylabel("Frequency", fontsize=13)
 
 
@@ -260,7 +254,7 @@ def df_scatter_plot(
                 ax.plot(
                     [0, axis_limit],
                     [0, axis_limit],
-                    color=DIAGONAL_COLOUR,
+                    color=GREY,
                     linestyle="--",
                     linewidth=1,
                 )
@@ -297,7 +291,7 @@ def df_scatter_plot(
                     medians.values,
                     medians.index + j * 0.2 - 0.08,
                     medians.index + j * 0.2 + 0.08,
-                    color=BAR_IN_SIGMA,
+                    color=GREY,
                     linewidth=2,
                     zorder=0.9,  # below the data points (scatter has zorder 1)
                     label="median" if j == len(y_group) - 1 else None,
@@ -429,7 +423,7 @@ def scatter_plot_histogram(
         alpha=float(numpy.clip(100 / len(x), 0.2, 0.6)),
     )
     (line_y_x,) = ax.plot(  # line y=x
-        lims, lims, color=DIAGONAL_COLOUR, linestyle="--", linewidth=1, label="y = x"
+        lims, lims, color=GREY, linestyle="--", linewidth=1, label="y = x"
     )
     _plot_stat_lines(ax, distr, stat_ref, linewidth=1.5)
     ax.set_xlabel(xlabel, fontsize=13)
