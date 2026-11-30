@@ -8,11 +8,8 @@ from importlib import resources
 import gemmi
 import numpy
 import pandas
-from .bootstrap_statistics import (
-    analyse_distribution,
-    df_scatter_plot,
-    plot_histogram,
-)
+from .bootstrap_statistics import analyse_distribution
+from .graphical_reports import df_scatter_plot, plot_histogram
 from .tools import (
     # CID2RefmacRestraint,
     # CRA2CID,
