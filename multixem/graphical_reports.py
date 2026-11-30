@@ -467,28 +467,40 @@ def adp_analysis_histograms(
     Returns:
         str: Output PNG filename.
     """
+    # the same bins for all models, from the minimum to the maximum ADP of all models
+    all_values = numpy.concatenate([result[0] for result in adp_results.values()])
+    bins = numpy.histogram_bin_edges(all_values, bins="auto")
     plt.figure(figsize=(8, 6))
     max_value = 0.0
-    for modelPath, (values, median, mad, q1, q3, iqr) in adp_results.items():
+    for i, (modelPath, (values, median, mad, q1, q3, iqr)) in enumerate(
+        adp_results.items()
+    ):
+        colour = SERIES_COLOURS[i % len(SERIES_COLOURS)]  # one colour per model
         max_value = max(max_value, max(values))
         plt.hist(
-            values, alpha=0.7, histtype="step", label=f"{modelPath}", density=True
-        )  # bins=30, edgecolor='black'
+            values,
+            bins=bins,
+            color=colour,
+            alpha=0.7,
+            histtype="step",
+            label=f"{modelPath}",
+            density=True,
+        )  # edgecolor='black'
         plt.axvline(
             median,
-            color="b",
+            color=colour,
             linestyle="--",
             label=f"Median = {median:.2f}; MAD = {mad:.2f}",
             alpha=0.7,
         )
         plt.axvline(
             q1,
-            color="r",
-            linestyle="--",
-            label=f"Q1 = {q1:.2f}; IQR = {iqr:.2f}",
+            color=colour,
+            linestyle=":",
+            label=f"Q1 = {q1:.2f}; Q3 = {q3:.2f}; IQR = {iqr:.2f}",
             alpha=0.7,
         )
-        plt.axvline(q3, color="r", linestyle="--", label=f"Q3 = {q3:.2f}", alpha=0.7)
+        plt.axvline(q3, color=colour, linestyle=":", alpha=0.7)
     plt.xlabel("ADP (Atomic Displacement Parameter)")
     plt.ylabel("Frequency")
     plt.title("ADP Histogram")
@@ -497,5 +509,4 @@ def adp_analysis_histograms(
     png_filename = f"{prefix}adp_histogram.png"
     plt.savefig(png_filename)
     plt.close()
-    # TODO: same histogram ranges
     return png_filename
