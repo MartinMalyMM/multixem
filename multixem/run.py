@@ -272,6 +272,14 @@ def create_parser() -> argparse.ArgumentParser:
             " account for it. Use this option to disable this automatic correction."
         ),
     )
+    common_parent.add_argument(
+        "-s",
+        "--source",
+        type=str,
+        default="xray",
+        choices=["xray", "electron", "neutron"],
+        help="Radiation source: xray or electron or neutron.",
+    )
 
     common_refinement_parent = argparse.ArgumentParser(add_help=False)
     common_refinement_parent.add_argument(
@@ -323,14 +331,6 @@ def create_parser() -> argparse.ArgumentParser:
         help="Quick run (only for development).",
     )
     # TODO: if input has Friedel pairs but a user wants to merge them
-    common_refinement_parent.add_argument(
-        "-s",
-        "--source",
-        type=str,
-        default="xray",
-        choices=["xray", "electron", "neutron"],
-        help="Radiation source, xray or electron or neutron.",
-    )
     common_refinement_parent.add_argument(
         "--servalcat_config",
         type=existing_file,
@@ -1797,6 +1797,7 @@ def main() -> None:
                 geometry_cids_file=args.geometry_cids,
                 geometry_objects_ref=geometry_objects_ref,
                 no_origin_shift=args.no_origin_shift,
+                source=args.source,
             )
         else:
             logging.warning(
@@ -2279,6 +2280,7 @@ def main() -> None:
                         geometry_cids_file=args.geometry_cids,
                         geometry_objects_ref=geometry_objects_ref,
                         no_origin_shift=args.no_origin_shift,
+                        source=args.source,
                     )
                 else:
                     mean_b_values, b_values_distr = bootstrap_analyse_structures(
@@ -2291,6 +2293,7 @@ def main() -> None:
                         geometry_cids_file=args.geometry_cids,
                         geometry_objects_ref=geometry_objects_ref,
                         no_origin_shift=args.no_origin_shift,
+                        source=args.source,
                     )
                 bootstrap_mean_map(
                     refined_mtzs_bootstrap,

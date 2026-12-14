@@ -281,6 +281,7 @@ def floating_origin_shift(
     st2: gemmi.Structure,
     basis_vectors: list[numpy.ndarray],
     eigenindices_nonzero: list[int],
+    source: str = "xray",
 ) -> tuple[
     gemmi.Structure,
     gemmi.Fractional,
@@ -290,6 +291,22 @@ def floating_origin_shift(
     """
     Apply a shift to st2 to correct for the floating origin problem based
     on the difference in coordinates between st1 and st2.
+    Both structures must have the same atoms in the same order.
+    Hydrogen atoms are excluded from the determination of the shift
+    but they are shifted too.
+
+    Args:
+        st1 (gemmi.Structure): Reference structure (not modified).
+        st2 (gemmi.Structure): Structure to be shifted onto st1; modified
+            in place. Its first model must have the same atoms in the same
+            order as the first model of st1.
+        basis_vectors (list of numpy.ndarray): Vectors, each of shape (3,),
+            spanning the directions in which the origin can float.
+        eigenindices_nonzero (list of int): Indices of basis_vectors
+            (eigenvectors with non-zero eigenvalues) to shift along.
+        source (str): Radiation source ("xray", "electron" or "neutron").
+            Atoms are weighted by atomic weight only for "xray";
+            otherwise all atoms have weight 1 (times occupancy).
 
     Returns:
         tuple: (st2_shifted, alpha_frac, alpha_cart, sum_coords_diff_frac_sqs):
@@ -300,19 +317,33 @@ def floating_origin_shift(
             - alpha_cart (gemmi.Position): The shift in Cartesian coordinates.
             - sum_coords_diff_frac_sqs (tuple): Squared differences in fractional
               coordinates between st1 and st2 (wrapped to the nearest lattice
-              translation), before and after the shift:
-                - (float) atomic-weight-weighted sum over atoms
-                  of dx² + dy² + dz², before the shift,
+              translation), before and after the shift, weighted by
+              occupancy × atomic weight (x-ray) or occupancy (other sources),
+              hydrogen atoms have zero weight (as when determining alpha):
+                - (float) weighted sum over atoms of dx² + dy² + dz²,
+                  before the shift,
                 - (float) the same after the shift,
-                - (numpy.ndarray) unweighted sums of dx², dy², dz² (shape 3),
+                - (numpy.ndarray) weighted sums of dx², dy², dz² (shape 3),
                   before the shift,
                 - (numpy.ndarray) the same after the shift.
     """
 
     coords1_frac = load_fractional_coords(st1)
     coords2_frac = load_fractional_coords(st2)
-    atom_weights = numpy.array([float(cra.atom.element.weight) for cra in st1[0].all()])
+    if source == "xray":
+        atom_weights = numpy.array(
+            [float(cra.atom.element.weight) for cra in st1[0].all()]
+        )
+    else:
+        atom_weights = numpy.ones(len(coords1_frac))
     occs = numpy.array([float(cra.atom.occ) for cra in st1[0].all()])
+    # Hydrogen atoms are excluded from the determination of alpha
+    non_hydrogen = numpy.array(
+        [not cra.atom.is_hydrogen() for cra in st1[0].all()], dtype=numpy.float64
+    )
+    atom_weights = atom_weights * non_hydrogen
+    # the same weights as used in calculate_alpha_displacement()
+    weights = atom_weights * occs
     coords_diff_frac = coords1_frac - coords2_frac
     coords_diff_frac = numpy.array(
         [
@@ -322,10 +353,10 @@ def floating_origin_shift(
         dtype=numpy.float64,
     )
 
-    # Scalar: mean over atoms of (dx² + dy² + dz²)
+    # Scalar: weighted sum over atoms of (dx² + dy² + dz²)
     sum_coords_diff_frac_sq = float(
         numpy.sum(
-            atom_weights
+            weights
             * (
                 coords_diff_frac[:, 0] ** 2
                 + coords_diff_frac[:, 1] ** 2
@@ -334,12 +365,18 @@ def floating_origin_shift(
         )
     )
     # individual components also
-    sum_coords_diff_frac_sq_xyz = numpy.sum(coords_diff_frac**2, axis=0)
+    sum_coords_diff_frac_sq_xyz = numpy.sum(
+        weights[:, numpy.newaxis] * coords_diff_frac**2, axis=0
+    )
     # logging.info(f"Initial average squared difference in fractional coordinates:"
     # " {avg_coords_diff_frac_sq:.7f} {avg_coords_diff_frac_sq_z:.7f} in z")
 
     alpha_array = calculate_alpha_displacement(
-        coords_diff_frac, basis_vectors, eigenindices_nonzero, atom_weights, occs
+        coords_diff_frac,
+        basis_vectors,
+        eigenindices_nonzero,
+        atom_weights,
+        occs,
     )
     alpha_frac = gemmi.Fractional(alpha_array[0], alpha_array[1], alpha_array[2])
     alpha_cart = st1.cell.orthogonalize(alpha_frac)
@@ -357,7 +394,7 @@ def floating_origin_shift(
 
     sum_coords_diff_frac_sq_shifted = float(
         numpy.sum(
-            atom_weights
+            weights
             * (
                 coords_diff_frac_shifted[:, 0] ** 2
                 + coords_diff_frac_shifted[:, 1] ** 2
@@ -365,7 +402,9 @@ def floating_origin_shift(
             )
         )
     )
-    sum_coords_diff_frac_sq_shifted_xyz = numpy.sum(coords_diff_frac_shifted**2, axis=0)
+    sum_coords_diff_frac_sq_shifted_xyz = numpy.sum(
+        weights[:, numpy.newaxis] * coords_diff_frac_shifted**2, axis=0
+    )
     sum_coords_diff_frac_sqs = (
         sum_coords_diff_frac_sq,
         sum_coords_diff_frac_sq_shifted,
@@ -1021,6 +1060,7 @@ def bootstrap_analyse_structures(
     geometry_cids_file: str = "",
     geometry_objects_ref: list[dict] = [],
     no_origin_shift: bool = False,
+    source: str = "xray",
 ) -> tuple[numpy.ndarray, dict]:
     """
     Analyse structure models (mmCIF files) to compute mean coordinates and B-factors.
@@ -1038,6 +1078,7 @@ def bootstrap_analyse_structures(
         geometry_objects_ref (list of dict): Geometry objects from
             the reference structure, see select_cids_for_geometry_analysis().
         no_origin_shift (bool): Do not perform correction for floating origin
+        source (str): Source of the data, e.g. "xray" or "neutron".
 
     Returns:
         tuple: (mean_b_values_per_structure, b_values_distr)
@@ -1156,7 +1197,7 @@ def bootstrap_analyse_structures(
         # to match the first structure
         if mmcif_ref and os.path.isfile(mmcif_ref) and eigenindices_nonzero:
             st_shifted, alpha_frac, alpha_cart, alpha_sums = floating_origin_shift(
-                st_first, st, basis_vectors, eigenindices_nonzero
+                st_first, st, basis_vectors, eigenindices_nonzero, source=source
             )
             alphas_frac[:, s] = numpy.array(
                 [alpha_frac.x, alpha_frac.y, alpha_frac.z], dtype=numpy.float32
