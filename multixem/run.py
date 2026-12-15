@@ -1732,21 +1732,6 @@ def main() -> None:
         if prefix[-1] != "_":
             prefix += "_"
 
-        refined_jsons = sort_llweight_files(
-            glob.glob(f"{args.file_name_template}_llweight*_refine_stats.json")
-        )
-        refined_json_ref_candidate = f"{args.file_name_template}_refine_stats.json"
-        refined_json_ref = (
-            refined_json_ref_candidate
-            if os.path.isfile(refined_json_ref_candidate)
-            else ""
-        )
-        llweight_R1_outliers = []
-        if refined_jsons:
-            llweight_R1_outliers = bootstrap_analyse_stats(
-                refined_jsons, refined_json_ref, idx=0, prefix=prefix
-            )
-
         refined_mmcif_ref_candidate = f"{args.file_name_template}_refine.mmcif"
         refined_mmcif_ref = (
             refined_mmcif_ref_candidate
@@ -1761,6 +1746,15 @@ def main() -> None:
             else ""
         )
 
+        refined_json_ref_candidate = f"{args.file_name_template}_refine_stats.json"
+        # Use the reference json only if its refined structure exists
+        # (json file from an incomplete refinement is ignored)
+        refined_json_ref = (
+            refined_json_ref_candidate
+            if os.path.isfile(refined_json_ref_candidate) and refined_mmcif_ref
+            else ""
+        )
+
         for ref_file in [refined_json_ref, refined_mmcif_ref, refined_mtz_ref]:
             if ref_file:
                 logging.info(f"Reference file found: {ref_file}")
@@ -1772,6 +1766,28 @@ def main() -> None:
         #     glob.glob(f"{args.file_name_template}_llweight*_refine.cif")
         # )
         # refined_mmcifs = refined_mmcifs + refined_mmcifs2
+
+        # Only json files with a related refined structure
+        # (json files from an incomplete run are ignored)
+        refined_jsons = [
+            mmcif.removesuffix(".mmcif") + "_stats.json"
+            for mmcif in refined_mmcifs
+            if os.path.isfile(mmcif.removesuffix(".mmcif") + "_stats.json")
+        ]
+        llweight_R1_outliers = []
+        if refined_jsons:
+            llweight_R1_outliers = bootstrap_analyse_stats(
+                refined_jsons, refined_json_ref, idx=0, prefix=prefix
+            )
+            # Outliers are positions in refined_jsons, convert to llweight numbers
+            llweight_matches = [
+                re.search(r"_llweight(\d+)_", refined_jsons[i])
+                for i in llweight_R1_outliers
+            ]
+            llweight_R1_outliers = [
+                int(match.group(1)) for match in llweight_matches if match
+            ]
+
         if llweight_R1_outliers:
             refined_mmcifs = filter_out_refined_files(
                 refined_mmcifs, llweight_R1_outliers
